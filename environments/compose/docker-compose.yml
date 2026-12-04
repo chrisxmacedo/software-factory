@@ -24,8 +24,8 @@ services:
       retries: 12
 
   minio:
-    image: minio/minio:latest
-    command: ["server", "/data", "--console-address", ":9001"]
+    # Docker Hub removed minio/minio. This tag is the public Bitnami archive of MinIO.
+    image: bitnamilegacy/minio:2024.12.18
     environment:
       MINIO_ROOT_USER: factory
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-factory-secret}
@@ -43,12 +43,24 @@ services:
       SUPABASE_SERVICE_ROLE_KEY: local-service
       SUPABASE_JWT_SECRET: local-jwt
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_BSP_SCHEDULE_DELAY: "200"
+      OTEL_METRIC_EXPORT_INTERVAL: "2000"
+      OTEL_METRIC_EXPORT_TIMEOUT: "1000"
       OTEL_SERVICE_NAME: factory-api
     depends_on:
       postgres:
         condition: service_healthy
       otel-collector:
         condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
 
   web:
     image: factory-web:${IMAGE_TAG:-ci}
@@ -59,6 +71,12 @@ services:
       DATABASE_URL: postgresql://factory:factory@postgres:5432/factory
       REDIS_URL: redis://redis:6379
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_BSP_SCHEDULE_DELAY: "200"
+      OTEL_METRIC_EXPORT_INTERVAL: "2000"
+      OTEL_METRIC_EXPORT_TIMEOUT: "1000"
       OTEL_SERVICE_NAME: factory-web
     depends_on:
       postgres:
@@ -67,6 +85,12 @@ services:
         condition: service_healthy
       otel-collector:
         condition: service_started
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
 
   worker:
     image: factory-worker:${IMAGE_TAG:-ci}
@@ -78,6 +102,12 @@ services:
       REDIS_URL: redis://redis:6379
       HEALTH_PORT: "8080"
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_BSP_SCHEDULE_DELAY: "200"
+      OTEL_METRIC_EXPORT_INTERVAL: "2000"
+      OTEL_METRIC_EXPORT_TIMEOUT: "1000"
       OTEL_SERVICE_NAME: factory-worker
     depends_on:
       postgres:
@@ -86,9 +116,16 @@ services:
         condition: service_healthy
       otel-collector:
         condition: service_started
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 25s
 
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.114.0
+    user: "0"
     command: ["--config=/etc/otelcol/collector.yaml"]
     volumes:
       - ../otel/collector.yaml:/etc/otelcol/collector.yaml:ro

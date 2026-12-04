@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getRedis } from "@/lib/redis";
+import { recordSpan } from "@/lib/otel";
 
 interface HealthStatus {
   status: "healthy" | "degraded" | "unhealthy";
@@ -13,6 +14,7 @@ interface HealthStatus {
 }
 
 export async function GET(): Promise<NextResponse<HealthStatus>> {
+  recordSpan("GET /api/health");
   const timestamp = new Date().toISOString();
   const version = process.env.OTEL_SERVICE_VERSION ?? "dev";
 

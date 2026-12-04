@@ -1,3 +1,4 @@
+import logging
 import time
 import uuid
 from collections.abc import Callable
@@ -10,6 +11,8 @@ logger: BoundLogger = structlog.get_logger()
 
 
 def configure_logging(log_level: str = "INFO") -> None:
+    level = getattr(logging, log_level.upper(), logging.INFO)
+    logging.basicConfig(format="%(message)s", level=level)
     structlog.configure(
         processors=[
             structlog.contextvars.merge_contextvars,
@@ -22,8 +25,8 @@ def configure_logging(log_level: str = "INFO") -> None:
         ],
         wrapper_class=structlog.stdlib.BoundLogger,
         context_class=dict,
-        logger_factory=structlog.PrintLoggerFactory(),
-        cache_logger_on_first_use=True,
+        logger_factory=structlog.stdlib.LoggerFactory(),
+        cache_logger_on_first_use=False,
     )
 
 

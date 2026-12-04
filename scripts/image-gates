@@ -29,10 +29,15 @@ else
 fi
 if [ "$build_code" -ne 0 ] || [ "$up_code" -ne 0 ]; then
   result=fail
+  "${COMPOSE[@]}" ps -a || true
+  "${COMPOSE[@]}" logs --tail 80 || true
 else
   bash environments/tests/suite.sh "$SUITE" "${COMPOSE[@]}"
   suite_code=$?
-  [ "$suite_code" -eq 0 ] || result=fail
+  if [ "$suite_code" -ne 0 ]; then
+    result=fail
+    "${COMPOSE[@]}" logs --tail 80 || true
+  fi
 fi
 "${COMPOSE[@]}" down -v >/dev/null 2>&1 || true
 set -e

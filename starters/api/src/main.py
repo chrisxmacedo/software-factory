@@ -14,6 +14,7 @@ from src.config import get_settings
 from src.database import engine
 from src.middleware.logging import configure_logging, logging_middleware
 from src.middleware.idempotency import idempotency_middleware
+from src.otel import setup_otel
 from src.routers import health, schema
 
 settings = get_settings()
@@ -29,6 +30,7 @@ limiter = Limiter(
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     configure_logging(settings.log_level)
+    setup_otel()
     logger.info("startup", env=settings.app_env)
     yield
     await engine.dispose()

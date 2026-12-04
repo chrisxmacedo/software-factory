@@ -3,6 +3,7 @@ import { prisma } from "./lib/prisma";
 import { redis } from "./lib/redis";
 import { logger } from "./lib/logger";
 import { isShuttingDown } from "./index";
+import { recordSpan } from "./lib/otel";
 
 const HEALTH_PORT = parseInt(process.env.HEALTH_PORT ?? "8080", 10);
 
@@ -16,6 +17,7 @@ interface HealthCheck {
 }
 
 async function checkHealth(): Promise<HealthCheck> {
+  recordSpan("GET /healthz");
   const checks: HealthCheck["checks"] = {
     database: "fail",
     redis: "fail",

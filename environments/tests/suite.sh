@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the suite for one environment against the compose project already up.
+# Probe the running stack, then assert telemetry for e2e and smoke.
 #   environments/tests/suite.sh integration|e2e|smoke docker compose -f ...
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -10,25 +10,27 @@ if [ "$#" -eq 0 ]; then
   exit 2
 fi
 
-curl_ok() {
-  "$@" run --rm --no-deps --entrypoint python otel-collector - <<'PY' || return 1
-print("collector-present")
-PY
+probe() {
+  echo "probe ${SUITE}"
+  "${@}" exec -T api python -c 'import urllib.request; print(urllib.request.urlopen("http://127.0.0.1:8080/health").read().decode())'
+  "${@}" exec -T web node -e 'fetch("http://127.0.0.1:3000/api/health").then(async (r)=>{const t=await r.text(); console.log(t); if(!r.ok) process.exit(1)}).catch((e)=>{console.error(e); process.exit(1)})'
+  "${@}" exec -T worker node -e 'fetch("http://127.0.0.1:8080/healthz").then(async (r)=>{const t=await r.text(); console.log(t); if(!r.ok) process.exit(1)}).catch((e)=>{console.error(e); process.exit(1)})'
 }
 
 case "$SUITE" in
   integration)
-    echo "integration: image is up"
+    probe "${@}"
+    echo "integration: ok"
     ;;
   e2e|smoke)
-    export_dir="$("${@}" exec -T otel-collector sh -c 'ls /var/lib/otel/*.json 2>/dev/null || true')"
+    probe "${@}"
+    sleep 3
     tmp="$(mktemp -d)"
     trap 'rm -rf "$tmp"' EXIT
-    if [ -n "$export_dir" ]; then
-      "${@}" cp otel-collector:/var/lib/otel/. "$tmp" >/dev/null 2>&1 || true
-    fi
-    if [ -z "$(find "$tmp" -name '*.json' -print -quit 2>/dev/null)" ]; then
+    "${@}" cp otel-collector:/var/lib/otel/. "$tmp"
+    if [ -z "$(find "$tmp" -name '*.json' -print -quit)" ]; then
       echo "no collector export for ${SUITE}" >&2
+      "${@}" logs otel-collector --tail 50 || true
       exit 1
     fi
     python3 "$ROOT/environments/tests/assert_telemetry.py" "$tmp"

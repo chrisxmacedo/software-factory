@@ -1,6 +1,8 @@
 from fastapi import APIRouter, status
 from pydantic import BaseModel, Field
 
+from src.otel import health_span
+
 router = APIRouter(tags=["health"])
 
 
@@ -44,5 +46,6 @@ class HealthResponse(BaseModel):
     },
 )
 async def health_check() -> HealthResponse:
-    return HealthResponse(status="ok", version="0.1.0")
+    with health_span("GET /health"):
+        return HealthResponse(status="ok", version="0.1.0")
 

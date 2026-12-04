@@ -6,8 +6,7 @@ WORKDIR /app
 RUN pip install uv
 
 # Copy dependency files
-COPY pyproject.toml .
-COPY uv.lock* .
+COPY pyproject.toml uv.lock ./
 
 # Install dependencies
 RUN uv sync --no-dev

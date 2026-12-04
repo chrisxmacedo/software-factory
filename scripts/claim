@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# Assign an issue and push feature/<issue>/<slug>, or roll the assignment back.
+#   scripts/claim <issue> [slug]
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT="${FACTORY_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}"
+cd "$ROOT"
+
+if [ "${1:-}" = "" ] || [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
+  sed -n '2,3p' "$0" >&2
+  exit 2
+fi
+
+ISSUE="$1"
+SLUG="${2:-}"
+if ! printf '%s' "$ISSUE" | grep -Eq '^[0-9]+$'; then
+  echo "Issue must be a number." >&2
+  exit 2
+fi
+
+CLAIMED=0
+PREV_LABEL=""
+
+rollback() {
+  status=$?
+  trap - EXIT
+  if [ "$CLAIMED" = 1 ]; then
+    CLAIMED=0
+    "$SCRIPT_DIR/release" "$ISSUE" \
+      --restore-label "$PREV_LABEL" \
+      --reason "Claim rolled back because the branch was not pushed." || true
+  fi
+  exit "$status"
+}
+trap rollback EXIT
+
+if [ -n "$(git status --porcelain)" ]; then
+  echo "Working tree is dirty. Commit or stash before claiming." >&2
+  exit 1
+fi
+
+NOW="${CLAIM_NOW:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
+view="$(gh issue view "$ISSUE" --json number,title,state,assignees,labels)"
+mine="$(gh issue list --assignee @me --state open --limit 50 --json number,labels)"
+login="$(gh api user --jq .login)"
+
+decision="$(VIEW="$view" MINE="$mine" python3 - "$ISSUE" "$SLUG" "$login" <<'PY'
+import json, os, re, sys
+issue, slug, login = sys.argv[1:]
+view = json.loads(os.environ["VIEW"])
+mine = json.loads(os.environ["MINE"])
+active = {"claimed", "in-progress", "gates-failed"}
+for item in mine:
+    labels = {label["name"] for label in item.get("labels") or []}
+    if str(item.get("number")) != str(issue) and labels & active:
+        sys.stderr.write(f"You already hold issue {item['number']}. Release it before claiming another.\n")
+        sys.exit(1)
+state = str(view.get("state") or "").lower()
+if state not in {"open", "opened"}:
+    sys.stderr.write(f"Issue {issue} is not open.\n")
+    sys.exit(1)
+assignees = [person["login"] for person in view.get("assignees") or []]
+if assignees:
+    sys.stderr.write(f"Issue {issue} is already assigned to {', '.join(assignees)}.\n")
+    sys.exit(1)
+labels = [label["name"] for label in view.get("labels") or []]
+if "ready" in labels:
+    prev = "ready"
+elif "gates-failed" in labels:
+    prev = "gates-failed"
+else:
+    sys.stderr.write(f"Issue {issue} is not ready or gates-failed.\n")
+    sys.exit(1)
+if not slug:
+    slug = re.sub(r"[^a-z0-9]+", "-", (view.get("title") or "work").lower()).strip("-")[:48].strip("-") or "work"
+if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
+    sys.stderr.write("Slug must be lowercase words separated by hyphens.\n")
+    sys.exit(1)
+json.dump({"prev": prev, "slug": slug, "login": login}, sys.stdout)
+PY
+)"
+
+PREV_LABEL="$(printf '%s' "$decision" | python3 -c 'import json,sys; print(json.load(sys.stdin)["prev"])')"
+SLUG="$(printf '%s' "$decision" | python3 -c 'import json,sys; print(json.load(sys.stdin)["slug"])')"
+branch="feature/${ISSUE}/${SLUG}"
+
+gh issue edit "$ISSUE" --add-assignee "$login" --remove-label "$PREV_LABEL" --add-label claimed
+CLAIMED=1
+
+after="$(gh issue view "$ISSUE" --json assignees)"
+AFTER="$after" LOGIN="$login" python3 - <<'PY'
+import json, os, sys
+assignees = [person["login"] for person in json.loads(os.environ["AFTER"]).get("assignees") or []]
+login = os.environ["LOGIN"]
+if assignees != [login]:
+    sys.stderr.write(f"Assignee check failed: {assignees}\n")
+    sys.exit(1)
+PY
+
+if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+  git fetch -q origin "$branch"
+  git checkout -B "$branch" "origin/${branch}"
+else
+  git fetch -q origin ci
+  git checkout -B "$branch" origin/ci
+fi
+git push -u origin "$branch"
+gh issue comment "$ISSUE" --body "Claimed at ${NOW} by ${login} on ${branch}."
+
+CLAIMED=0
+trap - EXIT
+echo "Claimed issue ${ISSUE} on ${branch}."

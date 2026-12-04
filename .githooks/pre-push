@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Guard main and ci. Reads the refs being pushed from stdin, so it checks what is
+# actually sent to the remote, not whichever branch happens to be checked out.
+#
+#   main  receives only --no-ff merges from release branches.
+#   ci    receives only --no-ff merges from feature branches and back-merges from main.
+#
+# Blocked on main and ci: pushing a non-merge commit, a non-fast-forward update,
+# and deleting the branch. Creating the branch on a remote that does not have it
+# yet is allowed, so a new repo can be initialised.
+# Install with: git config core.hooksPath .githooks
+
+zero=0000000000000000000000000000000000000000
+
+blocked() {
+  echo ""
+  echo "  BLOCKED: $2"
+  echo "  $1 only receives --no-ff merges and fast-forward updates."
+  echo "  See protocol/branching.md."
+  echo ""
+  exit 1
+}
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/heads/main) branch=main ;;
+    refs/heads/ci)   branch=ci ;;
+    *) continue ;;
+  esac
+
+  [ "$local_sha" = "$zero" ] && blocked "$branch" "Deleting $branch on the remote is not allowed."
+  [ "$remote_sha" = "$zero" ] && continue
+
+  if ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+    blocked "$branch" "This push rewrites $branch (not a fast-forward). Force pushes are not allowed."
+  fi
+
+  parent_count=$(git cat-file -p "$local_sha" | grep -c '^parent ')
+  [ "$parent_count" -lt 2 ] && blocked "$branch" "Direct push to $branch is not allowed (the tip is not a merge commit)."
+done
+
+exit 0

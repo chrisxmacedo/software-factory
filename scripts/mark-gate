@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Move the issue named in a pull request body after a deterministic gate.
+#   scripts/mark-gate success|failure
+# Issue number: $ISSUE, or "Issue: #<n>" in the pull request body at $GITHUB_EVENT_PATH.
+
+set -euo pipefail
+
+RESULT="${1:-}"
+case "$RESULT" in
+  success|failure) ;;
+  -h|--help) sed -n '2,4p' "$0"; exit 0 ;;
+  *) echo "Usage: scripts/mark-gate success|failure" >&2; exit 2 ;;
+esac
+
+if [ -z "${ISSUE:-}" ] && [ -n "${GITHUB_EVENT_PATH:-}" ] && [ -f "${GITHUB_EVENT_PATH}" ]; then
+  ISSUE="$(python3 -c '
+import json, os, re
+data = json.load(open(os.environ["GITHUB_EVENT_PATH"]))
+body = (data.get("pull_request") or {}).get("body") or ""
+match = re.search(r"(?im)^Issue:\s*#(\d+)\s*$", body) or re.search(r"(?i)Issue:\s*#(\d+)", body)
+print(match.group(1) if match else "")
+')"
+fi
+
+if [ -z "${ISSUE:-}" ]; then
+  echo "No issue number. Nothing to mark."
+  exit 0
+fi
+
+current="$(gh issue view "$ISSUE" --json labels)"
+plan="$(printf '%s' "$current" | RESULT="$RESULT" python3 -c '
+import json, os, sys
+labels = {label["name"] for label in json.load(sys.stdin).get("labels") or []}
+state = {
+    "needs-triage", "ready", "claimed", "in-progress",
+    "gates-failed", "needs-review", "needs-human", "approved",
+}
+if "needs-human" in labels:
+    print("skip")
+    sys.exit(0)
+if os.environ["RESULT"] == "success":
+    if "approved" in labels:
+        print("skip")
+        sys.exit(0)
+    target = "needs-review"
+else:
+    target = "gates-failed"
+remove = sorted((labels & state) - {target})
+add = [] if target in labels else [target]
+print(" ".join(remove))
+print(" ".join(add))
+')"
+
+if [ "$plan" = "skip" ]; then
+  echo "Issue ${ISSUE} is paused or already accepted. Leaving the label."
+  exit 0
+fi
+
+remove="$(printf '%s\n' "$plan" | sed -n '1p')"
+add="$(printf '%s\n' "$plan" | sed -n '2p')"
+args=(issue edit "$ISSUE")
+for label in $remove; do
+  args+=(--remove-label "$label")
+done
+for label in $add; do
+  args+=(--add-label "$label")
+done
+if [ "${#args[@]}" -gt 3 ]; then
+  gh "${args[@]}"
+fi
+if [ "$RESULT" = "failure" ]; then
+  gh issue comment "$ISSUE" --body "Gates failed. The implementer fixes the branch. The failing check is the decision."
+fi
+echo "Marked issue ${ISSUE} after ${RESULT}."

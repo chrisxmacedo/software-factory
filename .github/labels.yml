@@ -1,0 +1,25 @@
+# State labels. An issue carries one of these. See protocol/signals.md.
+- name: needs-triage
+  color: "FBCA04"
+  description: "New issue. Triage writes acceptance criteria."
+- name: ready
+  color: "0E8A16"
+  description: "Acceptance criteria are set. An implementer may claim it."
+- name: claimed
+  color: "1D76DB"
+  description: "Assigned, and the feature branch has been pushed."
+- name: in-progress
+  color: "0052CC"
+  description: "The assignee is committing on the feature branch."
+- name: gates-failed
+  color: "D93F0B"
+  description: "A deterministic gate failed. The implementer fixes the branch."
+- name: needs-review
+  color: "5319E7"
+  description: "Checks are green. The reviewer accepts or sends it back."
+- name: needs-human
+  color: "B60205"
+  description: "A person has to decide. Escalation writes a brief and stops."
+- name: approved
+  color: "006B75"
+  description: "Accepted. The ruleset may merge the feature pull request into ci."

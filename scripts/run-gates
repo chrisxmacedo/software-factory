@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Run the factory's deterministic checks, then each starter's gates.sh.
+#   scripts/run-gates
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+export PATH="${HOME}/.local/bin:${PATH}"
+
+fail=0
+step() {
+  echo "== $*"
+  if ! "$@"; then
+    echo "FAIL: $*" >&2
+    fail=1
+  fi
+}
+
+step python3 -m unittest discover -s tests -v
+step python3 -m compileall -q harness tests
+
+while IFS= read -r file; do
+  case "$(head -n 1 "$file")" in
+    *bash*) step bash -n "$file" ;;
+  esac
+done < <(find scripts harness/scripts starters .githooks -type f \
+  \( -name '*.sh' -o -name 'claim' -o -name 'release' -o -name 'run-gates' \
+     -o -name 'setup-labels' -o -name 'mark-gate' -o -name 'poll-signals' \
+     -o -name 'gates.sh' -o -name 'pre-push' -o -name 'commit-msg' \) | sort)
+
+if command -v shellcheck >/dev/null 2>&1; then
+  files=()
+  while IFS= read -r file; do
+    case "$(head -n 1 "$file")" in
+      *bash*) files+=("$file") ;;
+    esac
+  done < <(find scripts harness/scripts .githooks -type f | sort)
+  if [ "${#files[@]}" -gt 0 ]; then
+    step shellcheck -S error "${files[@]}"
+  fi
+fi
+
+for gates in starters/*/gates.sh; do
+  step bash "$gates"
+done
+
+exit "$fail"

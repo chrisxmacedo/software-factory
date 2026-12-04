@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Accept a conventional prefix, an issue number, or a merge subject.
+# Install with: git config core.hooksPath .githooks
+
+COMMIT_MSG_FILE="$1"
+MSG=$(head -1 "$COMMIT_MSG_FILE")
+
+if echo "$MSG" | grep -qE "^Merge |^Back-merge "; then
+  exit 0
+fi
+
+if echo "$MSG" | grep -qE "^(chore|fix|feat|docs|refactor|test|ci|build|style|perf)\b"; then
+  exit 0
+fi
+
+if echo "$MSG" | grep -qE "^#?[0-9]+:"; then
+  exit 0
+fi
+
+echo ""
+echo "  BLOCKED: Commit message must start with an issue number or a conventional prefix."
+echo ""
+echo "  Valid formats:"
+echo "    #42: Add search endpoint"
+echo "    42: Add search endpoint"
+echo "    feat: add search endpoint"
+echo "    fix: correct pagination"
+echo "    chore: update dependencies"
+echo ""
+echo "  Your message: $MSG"
+echo ""
+exit 1

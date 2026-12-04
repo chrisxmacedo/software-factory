@@ -1,0 +1,25 @@
+name: Claim expiry
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  expire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Return claims with no commit for two hours
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release --stale --hours 2

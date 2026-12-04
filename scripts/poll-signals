@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Print the one issue a role should act on, or say the queue is idle.
+#   scripts/poll-signals --role triage
+#   scripts/poll-signals --role implementer --run
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROLE=""
+RUN=0
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --role) ROLE="${2:?--role needs a name}"; shift 2 ;;
+    --run) RUN=1; shift ;;
+    -h|--help) sed -n '2,4p' "$0"; exit 0 ;;
+    *) echo "Unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+
+case "$ROLE" in
+  triage|implementer|reviewer|escalation) ;;
+  *) echo "Unknown role: ${ROLE:-<missing>}" >&2; exit 2 ;;
+esac
+
+listed="$(gh issue list --state open --limit 50 --json number,labels,assignees,updatedAt)"
+login="$(gh api user --jq .login || true)"
+issue="$(printf '%s' "$listed" | ROLE="$ROLE" LOGIN="$login" python3 -c '
+import json, os, sys
+role = os.environ["ROLE"]
+login = os.environ.get("LOGIN") or ""
+items = json.load(sys.stdin)
+def names(item):
+    return {label["name"] for label in item.get("labels") or []}
+def people(item):
+    return [person["login"] for person in item.get("assignees") or []]
+chosen = None
+if role == "triage":
+    chosen = next((item for item in items if "needs-triage" in names(item)), None)
+elif role == "reviewer":
+    chosen = next((item for item in items if "needs-review" in names(item)), None)
+elif role == "escalation":
+    chosen = next((item for item in items if "needs-human" in names(item)), None)
+else:
+    mine = [item for item in items if login and login in people(item) and names(item) & {"claimed", "in-progress", "gates-failed"}]
+    free = [item for item in items if not people(item) and names(item) & {"ready", "gates-failed"}]
+    chosen = (mine or free or [None])[0]
+if not chosen:
+    sys.exit(0)
+print(chosen["number"])
+')"
+
+if [ -z "$issue" ]; then
+  echo "idle role=${ROLE}"
+  exit 0
+fi
+
+if [ "$ROLE" = "escalation" ]; then
+  brief="$(gh issue view "$issue" --json comments --jq '.comments[].body' 2>/dev/null || gh issue view "$issue" --json comments)"
+  if printf '%s\n' "$brief" | grep -q '^Brief:'; then
+    echo "idle role=${ROLE}"
+    exit 0
+  fi
+fi
+
+echo "role=${ROLE} issue=${issue}"
+if [ "$RUN" -ne 1 ]; then
+  exit 0
+fi
+
+if [ -f "$ROOT/HALT" ]; then
+  echo "HALT file present. Not starting ${ROLE}." >&2
+  exit 0
+fi
+
+prompt="$(mktemp)"
+trap 'rm -f "$prompt"' EXIT
+cat "$ROOT/harness/prompts/${ROLE}.md" > "$prompt"
+printf '\nAct on issue #%s.\n' "$issue" >> "$prompt"
+set +e
+"$ROOT/harness/scripts/claude-headless.sh" --agent "$ROLE" --prompt-file "$prompt"
+code=$?
+set -e
+if [ "$code" -eq 127 ]; then
+  echo "claude is not on PATH. The issue is printed above; nothing ran." >&2
+  exit 0
+fi
+exit "$code"

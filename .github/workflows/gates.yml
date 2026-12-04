@@ -1,0 +1,56 @@
+name: Gates
+
+on:
+  push:
+    branches: [main, ci]
+  pull_request:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: gates-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install checkers
+        run: |
+          python3 -m pip install pytest ruff
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+
+      - name: Deterministic gates
+        run: bash scripts/run-gates
+
+  signal:
+    needs: gates
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record the gate on the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_EVENT_PATH: ${{ github.event_path }}
+        run: |
+          if [ "${{ needs.gates.result }}" = "success" ]; then
+            bash scripts/mark-gate success
+          else
+            bash scripts/mark-gate failure
+          fi

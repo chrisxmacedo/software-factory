@@ -1,0 +1,32 @@
+{
+  "jobs": [
+    {
+      "id": "triage",
+      "role": "triage",
+      "cron": "*/15 * * * *",
+      "run": false,
+      "responsibility": "List issues labelled needs-triage"
+    },
+    {
+      "id": "implement",
+      "role": "implementer",
+      "cron": "*/15 * * * *",
+      "run": false,
+      "responsibility": "List ready work and red gates"
+    },
+    {
+      "id": "review",
+      "role": "reviewer",
+      "cron": "*/15 * * * *",
+      "run": false,
+      "responsibility": "List issues labelled needs-review"
+    },
+    {
+      "id": "escalate",
+      "role": "escalation",
+      "cron": "*/30 * * * *",
+      "run": false,
+      "responsibility": "List issues labelled needs-human that have no brief"
+    }
+  ]
+}

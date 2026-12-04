@@ -1,0 +1,1 @@
+Follow agents/implementer.md, protocol/claims.md, and protocol/branching.md. Act only on the issue named at the end of this prompt. Claim with scripts/claim. Run the gates before you open a pull request.

@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# Return a claim to the queue, or expire claims with no commit for N hours.
+#   scripts/release <issue> [--reason TEXT] [--restore-label NAME]
+#   scripts/release --stale [--hours N] [--dry-run]
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT="${FACTORY_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}"
+cd "$ROOT"
+
+ISSUE=""
+REASON=""
+RESTORE=""
+KEEP=""
+STALE=0
+HOURS="${CLAIM_EXPIRY_HOURS:-2}"
+DRY=0
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --stale) STALE=1; shift ;;
+    --hours) HOURS="${2:?--hours needs a number}"; shift 2 ;;
+    --reason) REASON="${2:?--reason needs text}"; shift 2 ;;
+    --restore-label) RESTORE="${2:?--restore-label needs a name}"; shift 2 ;;
+    --keep-label) KEEP="${2:?--keep-label needs a name}"; shift 2 ;;
+    --dry-run) DRY=1; shift ;;
+    -h|--help) sed -n '2,5p' "$0"; exit 0 ;;
+    --*) echo "Unknown argument: $1" >&2; exit 2 ;;
+    *)
+      if [ -n "$ISSUE" ]; then
+        echo "Only one issue can be released at a time." >&2
+        exit 2
+      fi
+      ISSUE="$1"
+      shift
+      ;;
+  esac
+done
+
+stale_reason() {
+  printf 'Claim expired after %s hour(s) without a commit. Returned to the queue.' "$HOURS"
+}
+
+is_stale() {
+  local issue="$1"
+  local comments epoch now
+  comments="$(gh issue view "$issue" --json comments)"
+  epoch=""
+  if git remote get-url origin >/dev/null 2>&1; then
+    local line ref
+    line="$(git ls-remote --heads origin "feature/${issue}/*" | head -n 1 || true)"
+    if [ -n "$line" ]; then
+      ref="$(printf '%s' "$line" | awk '{print $2}')"
+      git fetch -q origin "$ref"
+      epoch="$(git log -1 --format=%ct FETCH_HEAD)"
+    fi
+  fi
+  COMMENTS="$comments" EPOCH="$epoch" HOURS="$HOURS" NOW="${CLAIM_NOW:-}" python3 - <<'PY'
+import datetime, os, re, sys
+raw = os.environ.get("COMMENTS") or "{}"
+import json
+comments = json.loads(raw).get("comments") or []
+times = []
+for comment in comments:
+    for match in re.finditer(r"Claimed at (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)", comment.get("body") or ""):
+        times.append(datetime.datetime.fromisoformat(match.group(1).replace("Z", "+00:00")).timestamp())
+if os.environ.get("EPOCH"):
+    times.append(int(os.environ["EPOCH"]))
+if os.environ.get("NOW"):
+    now = datetime.datetime.fromisoformat(os.environ["NOW"].replace("Z", "+00:00")).timestamp()
+else:
+    now = datetime.datetime.now(datetime.timezone.utc).timestamp()
+latest = max(times) if times else 0
+hours = float(os.environ.get("HOURS") or "2")
+sys.exit(0 if now - latest >= hours * 3600 else 1)
+PY
+}
+
+release_one() {
+  local issue="$1"
+  local json labels
+  json="$(gh issue view "$issue" --json number,assignees,labels)"
+  labels="$(printf '%s' "$json" | python3 -c 'import json,sys; print(" ".join(l["name"] for l in json.load(sys.stdin)["labels"]))')"
+  if [ -z "$REASON" ]; then
+    REASON="Claim released. Returned to the queue."
+  fi
+  if [ "$DRY" -eq 1 ]; then
+    printf 'would release %s (%s)\n' "$issue" "$labels"
+    return 0
+  fi
+  local -a args
+  args=(issue edit "$issue")
+  local login
+  while IFS= read -r login; do
+    [ -n "$login" ] || continue
+    args+=(--remove-assignee "$login")
+  done < <(printf '%s' "$json" | python3 -c 'import json,sys; [print(a["login"]) for a in json.load(sys.stdin)["assignees"]]')
+  local label
+  for label in claimed in-progress; do
+    case " $labels " in
+      *" $label "*) args+=(--remove-label "$label") ;;
+    esac
+  done
+  if [ -n "$RESTORE" ]; then
+    args+=(--add-label "$RESTORE")
+  elif [ "$KEEP" = "gates-failed" ]; then
+    :
+  else
+    case " $labels " in
+      *" gates-failed "*) args+=(--remove-label gates-failed) ;;
+    esac
+    case " $labels " in
+      *" ready "*) ;;
+      *) args+=(--add-label ready) ;;
+    esac
+  fi
+  gh "${args[@]}"
+  gh issue comment "$issue" --body "$REASON"
+  echo "Released issue ${issue}."
+}
+
+if [ "$STALE" -eq 1 ]; then
+  listed="$(gh issue list --state open --limit 200 --json number,labels,assignees)"
+  numbers="$(printf '%s' "$listed" | python3 -c '
+import json, sys
+active = {"claimed", "in-progress", "gates-failed"}
+for item in json.load(sys.stdin):
+    labels = {label["name"] for label in item.get("labels") or []}
+    if item.get("assignees") and labels & active:
+        print(item["number"])
+')"
+  if [ -z "$numbers" ]; then
+    echo "No stale candidates."
+    exit 0
+  fi
+  issue_no=""
+  for issue_no in $numbers; do
+    if is_stale "$issue_no"; then
+      view="$(gh issue view "$issue_no" --json labels)"
+      has_failed="$(printf '%s' "$view" | python3 -c 'import json,sys; labels={l["name"] for l in json.load(sys.stdin)["labels"]}; print("yes" if "gates-failed" in labels else "no")')"
+      if [ "$DRY" -eq 1 ]; then
+        echo "would expire ${issue_no} (gates-failed=${has_failed})"
+        continue
+      fi
+      if [ "$has_failed" = "yes" ]; then
+        "$SCRIPT_DIR/release" "$issue_no" --keep-label gates-failed --reason "$(stale_reason)"
+      else
+        "$SCRIPT_DIR/release" "$issue_no" --reason "$(stale_reason)"
+      fi
+    else
+      echo "Issue ${issue_no} is still inside the claim window."
+    fi
+  done
+  exit 0
+fi
+
+if [ -z "$ISSUE" ]; then
+  echo "Give an issue number, or pass --stale." >&2
+  exit 2
+fi
+
+release_one "$ISSUE"

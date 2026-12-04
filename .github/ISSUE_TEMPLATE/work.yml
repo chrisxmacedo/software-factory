@@ -1,0 +1,27 @@
+name: Work
+description: Something the factory should build or fix.
+title: ""
+labels:
+  - needs-triage
+body:
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Outcome
+      description: What is true when this is done?
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: One checkable statement per line. Triage may rewrite these.
+    validations:
+      required: false
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Constraints, examples, and anything that must not change.
+    validations:
+      required: false

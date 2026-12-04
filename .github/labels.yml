@@ -22,4 +22,28 @@
   description: "A person has to decide. Escalation writes a brief and stops."
 - name: approved
   color: "006B75"
-  description: "Accepted. The ruleset may merge the feature pull request into ci."
+  description: "Accepted. The orchestrator merges the feature branch into ci."
+- name: rc-open
+  color: "C5DEF5"
+  description: "Release branch cut. The orchestrator runs the rc image gate."
+- name: rc-fixing
+  color: "F9D0C4"
+  description: "A release gate failed. The implementer commits the fix on the release branch."
+- name: rc-fix-validated
+  color: "C2E0C6"
+  description: "Release gates are green. The orchestrator merges the release branch into ci."
+- name: promote-approved
+  color: "BFD4F2"
+  description: "A person approved promotion. The orchestrator merges the release into ci and main, then tags."
+- name: priority-urgent
+  color: "B60205"
+  description: "Claim this ready issue first."
+- name: priority-high
+  color: "D93F0B"
+  description: "Claim after urgent issues."
+- name: priority-normal
+  color: "FBCA04"
+  description: "Default claim rank."
+- name: priority-low
+  color: "EDEDED"
+  description: "Claim last. The age job may raise it."

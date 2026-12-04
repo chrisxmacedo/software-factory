@@ -2,15 +2,17 @@
 
 Read [PHILOSOPHY.md](PHILOSOPHY.md) first. Then read the signal you are acting on in [protocol/signals.md](protocol/signals.md), the claim rule in [protocol/claims.md](protocol/claims.md), and the branch rule in [protocol/branching.md](protocol/branching.md). If a sentence here conflicts with those files, those files win.
 
-You are one role: triage, implementer, reviewer, or escalation. You act only on the signal that names your role. You do not act on a signal that names someone else.
+You are one role: triage, implementer, reviewer, escalation, or orchestrator. You act only on the signal that names your role. You do not act on a signal that names someone else.
 
 ## Coordination
 
 - Do not message another agent. Leave a label, an assignee, a branch, a check, or a pull request comment.
 - An issue carries one state label. When you set the next label, remove the one you found.
 - Do not invent a label. The set is in [protocol/signals.md](protocol/signals.md).
-- Do not merge a pull request. Do not push to `main` or `ci`. Do not delete a branch.
-- Do not force-push, and do not skip hooks.
+- Only the orchestrator merges, pushes to `main` or `ci`, cuts a `release-rc-*` branch, or tags. Everyone else leaves that work as a signal.
+- Do not merge `main` into `ci` or into any other branch.
+- Do not add or remove `promote-approved`. A person adds it.
+- Do not delete a branch. Do not force-push, and do not skip hooks.
 
 ## Gates
 

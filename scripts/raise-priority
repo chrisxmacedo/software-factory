@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Raise priority one step on ready issues older than --hours.
+#   scripts/raise-priority --hours 48
+#   scripts/raise-priority --hours 48 --dry-run
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+HOURS=48
+DRY=0
+NOW="${CLAIM_NOW:-}"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --hours) HOURS="${2:?}"; shift 2 ;;
+    --dry-run) DRY=1; shift ;;
+    -h|--help) sed -n '2,4p' "$0"; exit 0 ;;
+    *) echo "Unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+export PYTHONPATH="$ROOT/scripts${PYTHONPATH:+:$PYTHONPATH}"
+listed="$(gh issue list --state open --limit 200 --json number,labels,createdAt)"
+list_file="$(mktemp)"
+trap 'rm -f "$list_file"' EXIT
+printf '%s' "$listed" > "$list_file"
+plan="$(HOURS="$HOURS" NOW="$NOW" python3 - "$list_file" <<'PY'
+import json, os, sys
+import datetime as dt
+import factory_queue
+issues = json.load(open(sys.argv[1]))
+now_raw = os.environ.get("NOW") or ""
+now = dt.datetime.fromisoformat(now_raw.replace("Z", "+00:00")) if now_raw else dt.datetime.now(dt.timezone.utc)
+hours = float(os.environ.get("HOURS") or "48")
+for issue in issues:
+    labels = {label["name"] for label in issue.get("labels") or []}
+    if "ready" not in labels:
+        continue
+    age = factory_queue.age_hours(issue.get("createdAt") or "", now)
+    nxt = factory_queue.next_priority(labels, age, hours)
+    if not nxt:
+        continue
+    current = next((name for name in factory_queue.PRIORITIES if name in labels), "")
+    print(f"{issue['number']}\t{current}\t{nxt}")
+PY
+)"
+if [ -z "$plan" ]; then
+  echo "No priorities to raise."
+  exit 0
+fi
+printf '%s\n' "$plan" | while IFS="$(printf '\t')" read -r number current nxt; do
+  [ -n "${number:-}" ] || continue
+  if [ "$DRY" -eq 1 ]; then
+    echo "would raise ${number} from ${current:-unset} to ${nxt}"
+    continue
+  fi
+  if [ -n "$current" ]; then
+    gh issue edit "$number" --remove-label "$current" --add-label "$nxt"
+  else
+    gh issue edit "$number" --add-label "$nxt"
+  fi
+  echo "Raised ${number} to ${nxt}."
+done

@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Build the environment images and run that environment's suite.
+#   scripts/image-gates ci|rc|prod
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+TARGET="${1:-}"
+case "$TARGET" in
+  ci) TAG=ci; FILE=docker-compose.ci.yml; SUITE=integration ;;
+  rc) TAG=rc; FILE=docker-compose.rc.yml; SUITE=e2e ;;
+  prod) TAG=prod; FILE=docker-compose.prod.yml; SUITE=smoke ;;
+  *) echo "Usage: scripts/image-gates ci|rc|prod" >&2; exit 2 ;;
+esac
+if ! docker info >/dev/null 2>&1; then
+  echo "Docker is required for the ${TARGET} image gate." >&2
+  exit 1
+fi
+export IMAGE_TAG="$TAG"
+COMPOSE=(docker compose -f environments/compose/docker-compose.yml -f "environments/compose/${FILE}")
+result=pass
+set +e
+"${COMPOSE[@]}" build
+build_code=$?
+if [ "$build_code" -eq 0 ]; then
+  "${COMPOSE[@]}" up -d --wait
+  up_code=$?
+else
+  up_code=1
+fi
+if [ "$build_code" -ne 0 ] || [ "$up_code" -ne 0 ]; then
+  result=fail
+else
+  bash environments/tests/suite.sh "$SUITE" "${COMPOSE[@]}"
+  suite_code=$?
+  [ "$suite_code" -eq 0 ] || result=fail
+fi
+"${COMPOSE[@]}" down -v >/dev/null 2>&1 || true
+set -e
+FACTORY_ROOT="$ROOT" python3 "$ROOT/scripts/factory_telemetry.py" log \
+  --kind gate --gate "$TARGET" --result "$result" --event "image-gates" || true
+if [ "$result" != "pass" ]; then
+  echo "image gate ${TARGET} failed" >&2
+  exit 1
+fi
+echo "image gate ${TARGET}: ok"

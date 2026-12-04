@@ -35,6 +35,16 @@ jobs:
       - name: Deterministic gates
         run: bash scripts/run-gates
 
+      - name: Record the gate
+        if: always()
+        run: |
+          result=pass
+          if [ "${{ job.status }}" != "success" ]; then result=fail; fi
+          python3 scripts/factory_telemetry.py log \
+            --kind gate --gate ci --result "$result" \
+            --event "gates" --github-run-id "${{ github.run_id }}" \
+            --area "gates.yml" || true
+
   signal:
     needs: gates
     if: always() && github.event_name == 'pull_request'

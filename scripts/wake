@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Map one GitHub event to the single role that should wake.
+# scripts/poll-signals remains the manual fallback when no event arrived.
+#   GITHUB_EVENT_NAME=issues GITHUB_EVENT_PATH=event.json scripts/wake
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+EVENT_NAME="${GITHUB_EVENT_NAME:-}"
+EVENT_PATH="${GITHUB_EVENT_PATH:-}"
+if [ -z "$EVENT_NAME" ] || [ -z "$EVENT_PATH" ] || [ ! -f "$EVENT_PATH" ]; then
+  echo "role="
+  echo "issue="
+  exit 0
+fi
+export PYTHONPATH="$ROOT/scripts${PYTHONPATH:+:$PYTHONPATH}"
+decision="$(EVENT_NAME="$EVENT_NAME" EVENT_PATH="$EVENT_PATH" python3 - <<'PY'
+import json, os
+import factory_queue
+event = json.load(open(os.environ["EVENT_PATH"]))
+print(json.dumps(factory_queue.decide_wake(os.environ["EVENT_NAME"], event)))
+PY
+)"
+role="$(printf '%s' "$decision" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("role") or "")')"
+issue="$(printf '%s' "$decision" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("issue") or "")')"
+order="$(printf '%s' "$decision" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("order") or "")')"
+if [ "$order" = "priority" ] && command -v gh >/dev/null 2>&1; then
+  listed="$(gh issue list --state open --limit 100 --json number,labels,assignees,createdAt 2>/dev/null || true)"
+  if [ -n "$listed" ]; then
+    picked="$(printf '%s' "$listed" | ROLE="$role" PYTHONPATH="$ROOT/scripts" python3 -c '
+import json, os, sys
+import factory_queue
+issues = json.load(sys.stdin)
+chosen = factory_queue.choose_issue(issues, os.environ["ROLE"], "")
+print("" if not chosen else chosen.get("number") or "")
+')"
+    if [ -n "$picked" ]; then
+      issue="$picked"
+    fi
+  fi
+fi
+echo "role=${role}"
+echo "issue=${issue}"
+if [ -n "${GITHUB_OUTPUT:-}" ]; then
+  printf 'role=%s\nissue=%s\n' "$role" "$issue" >> "$GITHUB_OUTPUT"
+fi

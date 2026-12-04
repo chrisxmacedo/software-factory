@@ -19,6 +19,14 @@ STATE = [
     "needs-review",
     "needs-human",
     "approved",
+    "rc-open",
+    "rc-fixing",
+    "rc-fix-validated",
+    "promote-approved",
+    "priority-urgent",
+    "priority-high",
+    "priority-normal",
+    "priority-low",
 ]
 
 
@@ -44,7 +52,7 @@ class FactoryTests(unittest.TestCase):
             for hook in group["hooks"]
         ]
         self.assertTrue(any("exit 2" in command for command in commands))
-        for name in ("triage", "implementer", "reviewer", "escalation"):
+        for name in ("triage", "implementer", "reviewer", "escalation", "orchestrator"):
             self.assertTrue((ROOT / "agents" / f"{name}.md").is_file())
             linked = ROOT / ".claude" / "agents" / f"{name}.md"
             self.assertTrue(linked.exists(), linked)

@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Pull Actions runs into the local append-only log. Repeated run ids are ignored.
+#   scripts/telemetry-import-github
+#   scripts/telemetry-import-github runs.json
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+if [ -n "${1:-}" ]; then
+  exec python3 "$ROOT/scripts/factory_telemetry.py" import-github "$1"
+fi
+tmp="$(mktemp)"
+trap 'rm -f "$tmp"' EXIT
+gh run list --limit 50 --json databaseId,conclusion,name,headBranch,createdAt,updatedAt > "$tmp"
+exec python3 "$ROOT/scripts/factory_telemetry.py" import-github "$tmp"

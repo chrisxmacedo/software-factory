@@ -1,0 +1,98 @@
+# Base stack. Use with docker-compose.ci.yml, docker-compose.rc.yml, or docker-compose.prod.yml.
+# Host ports are set only in those files so the three environments can run together.
+name: factory
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: factory
+      POSTGRES_USER: factory
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-factory}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U factory -d factory"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  minio:
+    image: minio/minio:latest
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: factory
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-factory-secret}
+
+  api:
+    image: factory-api:${IMAGE_TAG:-ci}
+    build:
+      context: ../../starters/api
+      dockerfile: Dockerfile
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgresql+asyncpg://factory:factory@postgres:5432/factory
+      SUPABASE_URL: http://localhost
+      SUPABASE_ANON_KEY: local-anon
+      SUPABASE_SERVICE_ROLE_KEY: local-service
+      SUPABASE_JWT_SECRET: local-jwt
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_SERVICE_NAME: factory-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+
+  web:
+    image: factory-web:${IMAGE_TAG:-ci}
+    build:
+      context: ../../starters/web
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL: postgresql://factory:factory@postgres:5432/factory
+      REDIS_URL: redis://redis:6379
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_SERVICE_NAME: factory-web
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+
+  worker:
+    image: factory-worker:${IMAGE_TAG:-ci}
+    build:
+      context: ../../starters/worker
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL: postgresql://factory:factory@postgres:5432/factory
+      REDIS_URL: redis://redis:6379
+      HEALTH_PORT: "8080"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_SERVICE_NAME: factory-worker
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.114.0
+    command: ["--config=/etc/otelcol/collector.yaml"]
+    volumes:
+      - ../otel/collector.yaml:/etc/otelcol/collector.yaml:ro
+      - otel-data:/var/lib/otel
+
+volumes:
+  otel-data:

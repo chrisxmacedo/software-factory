@@ -1,0 +1,16 @@
+name: factory-prod
+
+services:
+  api:
+    ports: ["8280:8080"]
+  web:
+    ports: ["3200:3000"]
+  worker:
+    ports: ["8201:8080"]
+  minio:
+    ports: ["9200:9000"]
+  grafana:
+    image: grafana/grafana:11.3.1
+    ports: ["4000:3000"]
+  otel-collector:
+    ports: ["24317:4317"]

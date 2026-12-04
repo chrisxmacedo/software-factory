@@ -1,0 +1,19 @@
+name: factory-ci
+
+services:
+  api:
+    ports: ["8080:8080"]
+  web:
+    ports: ["3000:3000"]
+  worker:
+    ports: ["8001:8080"]
+  minio:
+    ports: ["9000:9000"]
+  llm-stub:
+    image: factory-llm-stub:${IMAGE_TAG:-ci}
+    build:
+      context: ../llm-stub
+      dockerfile: Dockerfile
+    ports: ["11434:11434"]
+  otel-collector:
+    ports: ["4317:4317"]

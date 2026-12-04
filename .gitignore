@@ -12,6 +12,7 @@ node_modules/
 .next/
 dist/
 outputs/
+.factory/
 *.pyc
 HALT
 .venv/

@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Merge a feature or release branch. Only the orchestrator runs this.
+#   scripts/merge <source> <dest> [--promoted] [--tag vX.Y.Z]
+#
+# dest is ci or main. source is feature/<issue>/<slug> or release-rc-<n>.
+# main is never the source. Merging into main requires --promoted, which
+# records that a person has added the promote label. After that merge, --tag
+# tags the new main commit.
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT="${FACTORY_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}"
+cd "$ROOT"
+
+SOURCE=""
+DEST=""
+PROMOTED=0
+TAG=""
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --promoted) PROMOTED=1; shift ;;
+    --tag) TAG="${2:?--tag needs a name}"; shift 2 ;;
+    -h|--help) sed -n '2,8p' "$0"; exit 0 ;;
+    --*) echo "Unknown argument: $1" >&2; exit 2 ;;
+    *)
+      if [ -z "$SOURCE" ]; then SOURCE="$1"
+      elif [ -z "$DEST" ]; then DEST="$1"
+      else echo "Too many arguments." >&2; exit 2
+      fi
+      shift
+      ;;
+  esac
+done
+
+if [ -z "$SOURCE" ] || [ -z "$DEST" ]; then
+  echo "Usage: scripts/merge <source> <ci|main> [--promoted] [--tag vX.Y.Z]" >&2
+  exit 2
+fi
+
+if [ "$SOURCE" = "main" ] || [ "$SOURCE" = "origin/main" ]; then
+  echo "main is never merged into another branch." >&2
+  exit 1
+fi
+
+case "$DEST" in
+  ci|main) ;;
+  *) echo "Destination must be ci or main." >&2; exit 2 ;;
+esac
+
+case "$SOURCE" in
+  feature/*|release-rc-*) ;;
+  *) echo "Source must be a feature branch or a release-rc branch." >&2; exit 2 ;;
+esac
+
+if [ "$DEST" = "main" ]; then
+  case "$SOURCE" in
+    release-rc-*) ;;
+    *) echo "Only a release-rc branch merges into main." >&2; exit 1 ;;
+  esac
+  if [ "$PROMOTED" -ne 1 ]; then
+    echo "Refusing to merge into main without --promoted. A person adds the promote label first." >&2
+    exit 1
+  fi
+fi
+
+if [ "$DEST" = "ci" ] && [ "$SOURCE" = "main" ]; then
+  echo "main is never merged into ci." >&2
+  exit 1
+fi
+
+if [ -n "$(git status --porcelain)" ]; then
+  echo "Working tree is dirty." >&2
+  exit 1
+fi
+
+git checkout "$DEST"
+git merge --no-ff "$SOURCE" -m "Merge branch '${SOURCE}' into ${DEST}"
+if [ -n "$TAG" ]; then
+  git tag "$TAG" -m "Release ${TAG}"
+fi
+if git remote get-url origin >/dev/null 2>&1; then
+  git push origin "$DEST"
+  if [ -n "$TAG" ]; then
+    git push origin "$TAG"
+  fi
+fi
+echo "Merged ${SOURCE} into ${DEST}."

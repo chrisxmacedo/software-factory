@@ -35,7 +35,7 @@ while [ $# -gt 0 ]; do
 done
 
 case "$AGENT" in
-  triage|implementer|reviewer|escalation) ;;
+  triage|implementer|reviewer|escalation|orchestrator) ;;
   *) echo "Unknown agent: ${AGENT:-<missing>}" >&2; exit 2 ;;
 esac
 
@@ -100,4 +100,26 @@ else
   code=${PIPESTATUS[0]}
 fi
 set -e
+if [ -f "$LOG" ]; then
+  FACTORY_ROOT="$ROOT" FACTORY_ROLE="$AGENT" FACTORY_ISSUE="${FACTORY_ISSUE:-}" FACTORY_ATTEMPT="${FACTORY_ATTEMPT:-1}" \
+    CLAUDE_LOG="$LOG" RUN_CODE="$code" python3 - <<'PY' || true
+import os, sys
+sys.path.insert(0, os.path.join(os.environ["FACTORY_ROOT"], "scripts"))
+import factory_telemetry
+from pathlib import Path
+usage = factory_telemetry.usage_from_claude_log(Path(os.environ["CLAUDE_LOG"]).read_text(errors="replace"))
+event = {
+    "kind": "agent_run",
+    "role": os.environ.get("FACTORY_ROLE") or "",
+    "result": "pass" if os.environ.get("RUN_CODE") == "0" else "fail",
+    "attempt": int(os.environ.get("FACTORY_ATTEMPT") or "1"),
+    "event": "agent_run",
+}
+issue = os.environ.get("FACTORY_ISSUE") or ""
+if issue.isdigit():
+    event["issue"] = int(issue)
+event.update({key: value for key, value in usage.items() if value is not None})
+factory_telemetry.append_event(event)
+PY
+fi
 exit "$code"

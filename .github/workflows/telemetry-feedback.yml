@@ -1,0 +1,25 @@
+name: Telemetry feedback
+
+on:
+  schedule:
+    - cron: "45 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  contents: read
+
+jobs:
+  hot-spots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Import recent Actions runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/telemetry-import-github || true
+      - name: Open one triage issue per repeated failure
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/telemetry-feedback --threshold 3

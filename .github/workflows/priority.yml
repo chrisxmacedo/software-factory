@@ -1,0 +1,20 @@
+name: Priority
+
+on:
+  schedule:
+    - cron: "30 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  raise:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Raise priority on old ready issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/raise-priority --hours 48

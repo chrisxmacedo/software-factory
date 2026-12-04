@@ -1,0 +1,54 @@
+name: Wake
+
+on:
+  issues:
+    types: [opened, labeled]
+  pull_request:
+    types: [opened, synchronize, labeled]
+  check_suite:
+    types: [completed]
+  check_run:
+    types: [completed]
+  push:
+    branches: [ci, main, "release-rc-**"]
+
+permissions:
+  contents: read
+  issues: read
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Choose the one role for this event
+        id: wake
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_EVENT_PATH: ${{ github.event_path }}
+        run: bash scripts/wake
+
+      - name: Record the wake-up
+        if: steps.wake.outputs.role != ''
+        env:
+          FACTORY_ROOT: ${{ github.workspace }}
+        run: |
+          python3 scripts/factory_telemetry.py log \
+            --kind github \
+            --role "${{ steps.wake.outputs.role }}" \
+            --issue "${{ steps.wake.outputs.issue }}" \
+            --result pass \
+            --event "wake" \
+            --github-run-id "${{ github.run_id }}" || true
+
+      - name: Run the role when headless dispatch is enabled
+        if: steps.wake.outputs.role != '' && vars.FACTORY_HEADLESS == 'true'
+        env:
+          FACTORY_ISSUE: ${{ steps.wake.outputs.issue }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          harness/scripts/claude-headless.sh \
+            --agent "${{ steps.wake.outputs.role }}" \
+            --prompt-file "harness/prompts/${{ steps.wake.outputs.role }}.md"

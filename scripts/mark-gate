@@ -34,12 +34,16 @@ labels = {label["name"] for label in json.load(sys.stdin).get("labels") or []}
 state = {
     "needs-triage", "ready", "claimed", "in-progress",
     "gates-failed", "needs-review", "needs-human", "approved",
+    "rc-open", "rc-fixing", "rc-fix-validated",
 }
 if "needs-human" in labels:
     print("skip")
     sys.exit(0)
-if os.environ["RESULT"] == "success":
-    if "approved" in labels:
+release = any(name.startswith("rc-") for name in labels) or os.environ.get("BRANCH", "").startswith("release-rc-")
+if release:
+    target = "rc-fix-validated" if os.environ["RESULT"] == "success" else "rc-fixing"
+elif os.environ["RESULT"] == "success":
+    if "approved" in labels or "promote-approved" in labels:
         print("skip")
         sys.exit(0)
     target = "needs-review"

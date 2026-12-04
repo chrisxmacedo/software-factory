@@ -1,6 +1,6 @@
 # software-factory
 
-A lean, generic, AI-native software factory for Claude Code. The repository is the coordination layer. Agents do not message each other. Labels, assignees, branches, checks, and pull request comments are the signals. Gates are commands. A person writes the issue and approves the merge into `main`.
+A lean, generic, AI-native software factory for Claude Code. The repository is the coordination layer. Agents do not message each other. Labels, assignees, branches, checks, and pull request comments are the signals. Gates are commands, including the image build for `:ci`, `:rc`, and `:prod`. A person writes the issue and adds `promote-approved`. The orchestrator does every merge and the tag. GitHub events wake the role. Polling is only a fallback.
 
 The full argument is in [PHILOSOPHY.md](PHILOSOPHY.md). The rules agents follow are in [CLAUDE.md](CLAUDE.md).
 
@@ -11,9 +11,13 @@ This tree was seeded from the public [dark-factory](https://github.com/chrisxmac
 ```
 needs-triage → triage → ready
 ready → claim → claimed → in-progress → pull request to ci
-checks red → gates-failed → implementer
-checks green → needs-review → reviewer → approved → merge into ci
-a person cuts release-rc-N and merges it into main
+checks red → gates-failed → implementer, on the same branch
+checks green → needs-review → reviewer → approved
+approved → orchestrator merges the feature into ci (--no-ff)
+orchestrator cuts release-rc-N from ci
+a fix found there is committed on release-rc-N, then merged into ci once the gates are green
+a person adds promote-approved → orchestrator merges release-rc-N into ci and into main, then tags main
+main is never merged into ci
 stuck → needs-human → escalation writes a brief → a person answers
 ```
 
@@ -25,10 +29,11 @@ Each label has one role and one next step: [protocol/signals.md](protocol/signal
 |---|---|
 | [PHILOSOPHY.md](PHILOSOPHY.md) | Why the factory is dim, not dark |
 | [CLAUDE.md](CLAUDE.md) | Rules for every agent |
-| [protocol/](protocol/) | Signals, claims, branching, gates, environments |
-| [agents/](agents/) | Triage, implementer, reviewer, escalation |
+| [protocol/](protocol/) | Signals, claims, branching, gates, [telemetry](protocol/telemetry.md) |
+| [agents/](agents/) | Triage, implementer, reviewer, escalation, orchestrator |
 | [harness/](harness/) | Claude Code settings, GitHub MCP, authority hook, headless runs, schedule |
-| [scripts/](scripts/) | `setup-labels`, `claim`, `release`, `run-gates`, plus `mark-gate` and `poll-signals` |
+| [environments/](environments/) | Compose for CI, RC, and prod-parity, plus the suites that run in those images |
+| [scripts/](scripts/) | `setup-labels`, `claim`, `release`, `merge`, `run-gates`, `image-gates`, `check-environments` |
 | [context/](context/) | Coding practices ported for the starters |
 | [starters/api](starters/api/) | FastAPI service |
 | [starters/web](starters/web/) | Next.js service |

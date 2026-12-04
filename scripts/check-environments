@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Confirm the three environments, their ports, tags, and the collector are present.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+python3 - "$ROOT" <<'PY'
+import sys
+from pathlib import Path
+root = Path(sys.argv[1])
+needles = {
+    "environments/compose/docker-compose.yml": ["factory-api:${IMAGE_TAG:-ci}", "otel-collector", "factory-web:", "factory-worker:"],
+    "environments/compose/docker-compose.ci.yml": ["factory-ci", "3000:3000", "8080:8080", "8001:8080", "9000:9000", "11434:11434", "otel-collector"],
+    "environments/compose/docker-compose.rc.yml": ["factory-rc", "3100:3000", "8180:8080", "8101:8080", "9100:9000", "11534:11434"],
+    "environments/compose/docker-compose.prod.yml": ["factory-prod", "3200:3000", "8280:8080", "8201:8080", "9200:9000", "4000:3000", "otel-collector"],
+    "environments/otel/collector.yaml": ["otlp:", "file/traces:", "file/metrics:"],
+}
+for rel, parts in needles.items():
+    text = (root / rel).read_text()
+    missing = [part for part in parts if part not in text]
+    if missing:
+        raise SystemExit(f"{rel} missing {missing}")
+for starter in ("api", "web", "worker"):
+    for name in ("Dockerfile", "compose.yml"):
+        path = root / "starters" / starter / name
+        if not path.is_file():
+            raise SystemExit(f"missing {path}")
+    if "otel-collector" not in (root / "starters" / starter / "compose.yml").read_text():
+        raise SystemExit(f"starters/{starter}/compose.yml has no collector")
+print("environments: ok")
+PY

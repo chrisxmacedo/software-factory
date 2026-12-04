@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Print the one issue a role should act on, or say the queue is idle.
+# Manual fallback when no GitHub event woke a role. Prefer scripts/wake.
+# Claim order is highest priority, then oldest.
 #   scripts/poll-signals --role triage
 #   scripts/poll-signals --role implementer --run
 
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export PYTHONPATH="$ROOT/scripts${PYTHONPATH:+:$PYTHONPATH}"
 ROLE=""
 RUN=0
 
@@ -19,35 +21,19 @@ while [ $# -gt 0 ]; do
 done
 
 case "$ROLE" in
-  triage|implementer|reviewer|escalation) ;;
+  triage|implementer|reviewer|escalation|orchestrator) ;;
   *) echo "Unknown role: ${ROLE:-<missing>}" >&2; exit 2 ;;
 esac
 
-listed="$(gh issue list --state open --limit 50 --json number,labels,assignees,updatedAt)"
+listed="$(gh issue list --state open --limit 50 --json number,labels,assignees,createdAt)"
 login="$(gh api user --jq .login || true)"
 issue="$(printf '%s' "$listed" | ROLE="$ROLE" LOGIN="$login" python3 -c '
 import json, os, sys
-role = os.environ["ROLE"]
-login = os.environ.get("LOGIN") or ""
-items = json.load(sys.stdin)
-def names(item):
-    return {label["name"] for label in item.get("labels") or []}
-def people(item):
-    return [person["login"] for person in item.get("assignees") or []]
-chosen = None
-if role == "triage":
-    chosen = next((item for item in items if "needs-triage" in names(item)), None)
-elif role == "reviewer":
-    chosen = next((item for item in items if "needs-review" in names(item)), None)
-elif role == "escalation":
-    chosen = next((item for item in items if "needs-human" in names(item)), None)
-else:
-    mine = [item for item in items if login and login in people(item) and names(item) & {"claimed", "in-progress", "gates-failed"}]
-    free = [item for item in items if not people(item) and names(item) & {"ready", "gates-failed"}]
-    chosen = (mine or free or [None])[0]
+import factory_queue
+chosen = factory_queue.choose_issue(json.load(sys.stdin), os.environ["ROLE"], os.environ.get("LOGIN") or "")
 if not chosen:
     sys.exit(0)
-print(chosen["number"])
+print(chosen.get("number") or "")
 ')"
 
 if [ -z "$issue" ]; then

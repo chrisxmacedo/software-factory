@@ -7,13 +7,18 @@ A claim is how an implementer takes an issue. It is one script, [scripts/claim](
 | Signal | Claim rule |
 |---|---|
 | `needs-triage` | Nobody claims it. Triage does not assign. |
-| `ready` | The implementer runs `scripts/claim <issue> [slug]`. |
+| `ready` | Ordinary work: `scripts/claim <issue> [slug]`, which publishes `feature/<issue>/<slug>`. A fix found on a release: `scripts/claim <issue> --on release-rc-<n>`, which checks out that existing branch. |
 | `claimed` | The assignee works. The first pushed commit moves it to `in-progress`. |
 | `in-progress` | The assignee keeps it until the pull request exists and the gates have run. |
 | `gates-failed` | An unassigned issue can be claimed. `scripts/claim` accepts it. |
 | `needs-review` | Nobody claims it. The reviewer does not assign. |
 | `needs-human` | Nobody claims it. Escalation does not assign. |
-| `approved` | Nobody claims it. The ruleset merges the pull request. |
+| `approved` | Nobody claims it. The orchestrator merges the feature branch into `ci`. |
+| `promote-approved` | Nobody claims it. A person adds it. The orchestrator then merges the release branch into `ci` and `main`. |
+| `rc-open` | Nobody claims it. The orchestrator runs the release image gate. |
+| `rc-fixing` | `scripts/claim <issue> --on release-rc-<n>`. The fix is committed on that branch. |
+| `rc-fix-validated` | Nobody claims it. The orchestrator merges the release branch into `ci`. |
+| `priority-urgent`, `priority-high`, `priority-normal`, `priority-low` | Not a claim by themselves. [scripts/wake](../scripts/wake) and [scripts/poll-signals](../scripts/poll-signals) take the highest priority, then the oldest. [scripts/raise-priority](../scripts/raise-priority) raises a `ready` issue one step after 48 hours. |
 
 An implementer holds one active claim. The script refuses a second issue that is already `claimed`, `in-progress`, or `gates-failed` and assigned to the same person.
 
@@ -25,7 +30,7 @@ An implementer holds one active claim. The script refuses a second issue that is
 2. The working tree is clean, and `ci` exists on `origin`.
 3. The script assigns you and sets `claimed` (and removes the previous state label).
 4. It reads the assignees back. If you are not the only assignee, it stops and releases.
-5. It creates or checks out `feature/<issue>/<slug>` from `ci` when the branch is new, or from the existing remote branch when one is already there. It does not delete commits.
+5. For ordinary work it creates or checks out `feature/<issue>/<slug>` from `ci`. For a release fix (`--on release-rc-<n>`) the release branch must already exist; the script checks that branch out and does not create a feature branch. It does not delete commits.
 6. It pushes the branch and comments `Claimed at <UTC timestamp> by <login> on <branch>.`
 7. If the push fails, it runs `scripts/release` and restores the previous label.
 
@@ -35,7 +40,7 @@ The slug is lowercase words separated by hyphens. If you omit it, the script der
 
 ## Expiry
 
-A claim expires when the branch has had **no commit for 2 hours**, measured from the later of the `Claimed at` comment and the newest commit on `feature/<issue>/*`.
+A claim expires when its branch has had **no commit for 2 hours**, measured from the later of the `Claimed at` comment and the newest commit on the branch named in that comment (`feature/<issue>/<slug>` or `release-rc-<n>`).
 
 [scripts/release](../scripts/release) `--stale` applies that rule. [The scheduled workflow](../.github/workflows/claim-expiry.yml) runs it. Override the window with `--hours` or `CLAIM_EXPIRY_HOURS` when you are testing. `CLAIM_NOW` fixes the clock.
 

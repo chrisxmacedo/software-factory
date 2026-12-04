@@ -27,6 +27,13 @@
       "cron": "*/30 * * * *",
       "run": false,
       "responsibility": "List issues labelled needs-human that have no brief"
+    },
+    {
+      "id": "orchestrate",
+      "role": "orchestrator",
+      "cron": "*/15 * * * *",
+      "run": false,
+      "responsibility": "List approved work and promotion requests"
     }
   ]
 }

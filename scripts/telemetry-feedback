@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Open one needs-triage issue when the same check has failed often enough.
+#   scripts/telemetry-feedback --threshold 3
+#   scripts/telemetry-feedback --threshold 3 --dry-run
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+THRESHOLD=3
+DRY=0
+LOG="${FACTORY_ROOT:-$ROOT}/.factory/events.jsonl"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --threshold) THRESHOLD="${2:?}"; shift 2 ;;
+    --dry-run) DRY=1; shift ;;
+    --log) LOG="${2:?}"; shift 2 ;;
+    -h|--help) sed -n '2,4p' "$0"; exit 0 ;;
+    *) echo "Unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+export PYTHONPATH="$ROOT/scripts${PYTHONPATH:+:$PYTHONPATH}"
+if [ ! -f "$LOG" ]; then
+  echo "No factory event log at ${LOG}."
+  exit 0
+fi
+bodies=""
+if command -v gh >/dev/null 2>&1; then
+  bodies="$(gh issue list --state open --limit 100 --json body --jq '.[].body' 2>/dev/null || true)"
+fi
+plan="$(LOG="$LOG" THRESHOLD="$THRESHOLD" BODIES="$bodies" python3 - <<'PY'
+import json, os
+import factory_queue
+import factory_telemetry
+events = factory_telemetry.read_events(__import__("pathlib").Path(os.environ["LOG"]))
+groups = factory_queue.repeated_failures(events, int(os.environ["THRESHOLD"]))
+bodies = os.environ.get("BODIES") or ""
+opened = []
+for area, rows in sorted(groups.items()):
+    if factory_queue.already_open(area, bodies.split("\n")):
+        continue
+    opened.append(factory_queue.hot_spot_issue(area, rows))
+print(json.dumps(opened))
+PY
+)"
+count="$(printf '%s' "$plan" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')"
+if [ "$count" = "0" ]; then
+  echo "No new hot spots."
+  exit 0
+fi
+if [ "$DRY" -eq 1 ]; then
+  printf '%s\n' "$plan"
+  exit 0
+fi
+printf '%s' "$plan" | python3 -c '
+import json, subprocess, sys
+for issue in json.load(sys.stdin):
+    subprocess.check_call(["gh", "issue", "create", "--title", issue["title"], "--body", issue["body"], "--label", "needs-triage"])
+    print("Opened", issue["title"])
+'

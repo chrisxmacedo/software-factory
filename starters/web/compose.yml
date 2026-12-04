@@ -1,0 +1,23 @@
+# Web starter stack. Host ports for the factory environments: 3000, 3100, 3200.
+name: factory-web
+
+services:
+  web:
+    image: factory-web:${IMAGE_TAG:-ci}
+    build: .
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_SERVICE_NAME: factory-web
+      DATABASE_URL: ${DATABASE_URL:-postgresql://factory:factory@postgres:5432/factory}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+    ports:
+      - "${WEB_HOST_PORT:-3000}:3000"
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.114.0
+    command: ["--config=/etc/otelcol/collector.yaml"]
+    volumes:
+      - ../../environments/otel/collector.yaml:/etc/otelcol/collector.yaml:ro
+      - otel-data:/var/lib/otel
+
+volumes:
+  otel-data:

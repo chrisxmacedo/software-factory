@@ -1,7 +1,5 @@
 # ci
 
-`ci` is where feature branches meet. It receives a merge commit from a feature pull request after the issue is `approved` and the checks are green, and a back-merge from `main` after a release.
+`ci` is where feature branches and validated release fixes meet. The orchestrator merges them with `--no-ff` after the gates are green. `main` is never merged into `ci`.
 
-Agents do not commit here. CI runs the same commands as the feature branch, plus integration tests and an image build when the project has them. See [protocol/branching.md](../../protocol/branching.md).
-
-A red check on the feature pull request never lands on `ci`, because the ruleset requires the checks.
+CI builds the starter images tagged `:ci` and runs the integration suite in those containers. See [protocol/branching.md](../../protocol/branching.md) and [scripts/image-gates](../../scripts/image-gates).

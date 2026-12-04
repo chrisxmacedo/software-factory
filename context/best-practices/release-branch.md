@@ -1,7 +1,9 @@
 # Release branch
 
-`release-rc-<n>` is cut from the tip of `ci` by a person. It is single-use. Do not cut it from a previous release branch.
+The orchestrator cuts `release-rc-<n>` from the tip of `ci`. It is single-use. Do not cut it from a previous release branch.
 
-CI runs end-to-end tests and an image build when the project has them. A person merges the release branch into `main`, tags that merge, and back-merges `main` into `ci`.
+A problem found here is fixed on this branch. The implementer claims it with `scripts/claim <issue> --on release-rc-<n>`. When the gates are green, the orchestrator merges the release branch into `ci`.
 
-A regression found on the release branch is a new issue, not a direct commit on the release branch. Commands and the environment map are in [protocol/branching.md](../../protocol/branching.md).
+When every fix is validated and a person has added `promote-approved`, the orchestrator merges the release branch into `ci` and into `main`, then tags `main`. `main` is not merged back.
+
+CI builds images tagged `:rc` and runs the end-to-end suite in those containers. Commands and the port map are in [protocol/branching.md](../../protocol/branching.md).

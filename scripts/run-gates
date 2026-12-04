@@ -27,6 +27,10 @@ while IFS= read -r file; do
 done < <(find scripts harness/scripts starters .githooks -type f \
   \( -name '*.sh' -o -name 'claim' -o -name 'release' -o -name 'run-gates' \
      -o -name 'setup-labels' -o -name 'mark-gate' -o -name 'poll-signals' \
+     -o -name 'merge' -o -name 'wake' -o -name 'raise-priority' \
+     -o -name 'telemetry-log' -o -name 'telemetry-summary' \
+     -o -name 'telemetry-import-github' -o -name 'telemetry-feedback' \
+     -o -name 'image-gates' -o -name 'check-environments' \
      -o -name 'gates.sh' -o -name 'pre-push' -o -name 'commit-msg' \) | sort)
 
 if command -v shellcheck >/dev/null 2>&1; then
@@ -40,6 +44,8 @@ if command -v shellcheck >/dev/null 2>&1; then
     step shellcheck -S error "${files[@]}"
   fi
 fi
+
+step bash scripts/check-environments
 
 for gates in starters/*/gates.sh; do
   step bash "$gates"

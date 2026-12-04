@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
-# Guard main and ci. Reads the refs being pushed from stdin, so it checks what is
-# actually sent to the remote, not whichever branch happens to be checked out.
+# Guard main and ci. Reads the refs being pushed from stdin.
 #
-#   main  receives only --no-ff merges from release branches.
-#   ci    receives only --no-ff merges from feature branches and back-merges from main.
+#   main  receives only --no-ff merges from release-rc-* branches.
+#   ci    receives only --no-ff merges from feature branches and from release-rc-* branches.
+#   main is never merged into ci.
 #
-# Blocked on main and ci: pushing a non-merge commit, a non-fast-forward update,
-# and deleting the branch. Creating the branch on a remote that does not have it
-# yet is allowed, so a new repo can be initialised.
+# Blocked on main and ci: a non-merge tip, a force-push, and deleting the branch.
+# Creating the branch on a remote that does not have it yet is allowed.
 # Install with: git config core.hooksPath .githooks
 
 zero=0000000000000000000000000000000000000000
@@ -15,10 +14,39 @@ zero=0000000000000000000000000000000000000000
 blocked() {
   echo ""
   echo "  BLOCKED: $2"
-  echo "  $1 only receives --no-ff merges and fast-forward updates."
-  echo "  See protocol/branching.md."
+  echo "  $1 only receives --no-ff merges from feature or release branches."
+  echo "  main is never merged into ci. See protocol/branching.md."
   echo ""
   exit 1
+}
+
+# Return 0 when the commits being introduced merge main into ci.
+refuses_main_into_ci() {
+  local tip="$1" base="$2" line commit p1 parent
+  if ! git rev-parse --verify --quiet main >/dev/null; then
+    return 1
+  fi
+  while read -r line; do
+    [ -n "$line" ] || continue
+    set -- $line
+    commit=$1
+    shift
+    [ "$#" -lt 2 ] && continue
+    p1=$1
+    shift
+    for parent in "$@"; do
+      if git merge-base --is-ancestor "$parent" "$p1" 2>/dev/null; then
+        continue
+      fi
+      if git merge-base --is-ancestor "$parent" main 2>/dev/null; then
+        return 0
+      fi
+    done
+    if git log -1 --format=%s "$commit" | grep -Eq "^Merge branch 'main'|^Merge remote-tracking branch 'origin/main'"; then
+      return 0
+    fi
+  done < <(git rev-list --parents "${base}..${tip}")
+  return 1
 }
 
 while read -r local_ref local_sha remote_ref remote_sha; do
@@ -37,6 +65,10 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 
   parent_count=$(git cat-file -p "$local_sha" | grep -c '^parent ')
   [ "$parent_count" -lt 2 ] && blocked "$branch" "Direct push to $branch is not allowed (the tip is not a merge commit)."
+
+  if [ "$branch" = "ci" ] && refuses_main_into_ci "$local_sha" "$remote_sha"; then
+    blocked "ci" "main is never merged into ci."
+  fi
 done
 
 exit 0

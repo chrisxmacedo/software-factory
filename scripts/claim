@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Assign an issue and push feature/<issue>/<slug>, or roll the assignment back.
+# Assign an issue and publish its branch, or roll the assignment back.
 #   scripts/claim <issue> [slug]
+#   scripts/claim <issue> --on release-rc-<n>
 
 set -euo pipefail
 
@@ -8,15 +9,34 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="${FACTORY_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 cd "$ROOT"
 
-if [ "${1:-}" = "" ] || [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
-  sed -n '2,3p' "$0" >&2
+ISSUE=""
+SLUG=""
+ON_BRANCH=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h|--help) sed -n '2,4p' "$0" >&2; exit 0 ;;
+    --on) ON_BRANCH="${2:?--on needs a release branch}"; shift 2 ;;
+    --*) echo "Unknown argument: $1" >&2; exit 2 ;;
+    *)
+      if [ -z "$ISSUE" ]; then ISSUE="$1"
+      elif [ -z "$SLUG" ]; then SLUG="$1"
+      else echo "Too many arguments." >&2; exit 2
+      fi
+      shift
+      ;;
+  esac
+done
+
+if [ -z "$ISSUE" ]; then
+  sed -n '2,4p' "$0" >&2
   exit 2
 fi
-
-ISSUE="$1"
-SLUG="${2:-}"
 if ! printf '%s' "$ISSUE" | grep -Eq '^[0-9]+$'; then
   echo "Issue must be a number." >&2
+  exit 2
+fi
+if [ -n "$ON_BRANCH" ] && ! printf '%s' "$ON_BRANCH" | grep -Eq '^release-rc-[0-9]+$'; then
+  echo "A release fix is claimed on an existing release-rc-<n> branch." >&2
   exit 2
 fi
 
@@ -84,7 +104,11 @@ PY
 
 PREV_LABEL="$(printf '%s' "$decision" | python3 -c 'import json,sys; print(json.load(sys.stdin)["prev"])')"
 SLUG="$(printf '%s' "$decision" | python3 -c 'import json,sys; print(json.load(sys.stdin)["slug"])')"
-branch="feature/${ISSUE}/${SLUG}"
+if [ -n "$ON_BRANCH" ]; then
+  branch="$ON_BRANCH"
+else
+  branch="feature/${ISSUE}/${SLUG}"
+fi
 
 gh issue edit "$ISSUE" --add-assignee "$login" --remove-label "$PREV_LABEL" --add-label claimed
 CLAIMED=1
@@ -99,7 +123,14 @@ if assignees != [login]:
     sys.exit(1)
 PY
 
-if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+if [ -n "$ON_BRANCH" ]; then
+  if ! git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+    echo "Release branch ${branch} does not exist. The orchestrator cuts it before a fix is claimed." >&2
+    exit 1
+  fi
+  git fetch -q origin "$branch"
+  git checkout -B "$branch" "origin/${branch}"
+elif git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
   git fetch -q origin "$branch"
   git checkout -B "$branch" "origin/${branch}"
 else

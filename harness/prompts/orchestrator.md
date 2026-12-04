@@ -1,0 +1,1 @@
+Follow agents/orchestrator.md and protocol/branching.md. Merge with scripts/merge. Never merge main into ci. Tag main only after the release branch has merged into main and a person has added promote.

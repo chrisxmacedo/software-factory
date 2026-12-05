@@ -39,6 +39,7 @@ Each label has one role and one next step: [protocol/signals.md](protocol/signal
 | [starters/web](starters/web/) | Next.js service |
 | [starters/worker](starters/worker/) | Job worker |
 | [optional/idea-template/](optional/idea-template/) | Product blueprint. Outside the core. The factory does not read it |
+| [ui/mockup/](ui/mockup/README.md) | Control room design mock-up. Simulated data. The canvas kit renders it; the gates do not compile it |
 | [.github/workflows/gates.yml](.github/workflows/gates.yml) | Deterministic gates |
 | [.github/workflows/claim-expiry.yml](.github/workflows/claim-expiry.yml) | Returns a claim after two hours without a commit |
 
